@@ -350,8 +350,8 @@ function fit_gardner_dynamic(df::DataFrame; y::Symbol, id::Symbol, t::Symbol, g:
 
     # === AUTOSAMPLE: Check which treated observations can be imputed ===
     treated_mask = BitVector(d[!, :_ATT] .== 1)
-    keep_mask, n_dropped = apply_autosample(d, m1, treated_mask; 
-                                             autosample=autosample, verbose=true)
+    keep_mask, n_dropped = apply_autosample(d, m1, treated_mask;
+                                             autosample=autosample, verbose=verbose)
     
     if n_dropped > 0
         # Filter the dataset

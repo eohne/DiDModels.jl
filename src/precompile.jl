@@ -62,6 +62,11 @@ using Logging: with_logger, SimpleLogger, Error
                                         bin_leads=2, bin_lags=2))
             run!(() -> fit_twfe_static(df;  y=:y, id=:id, t=:t, g=:g, controls=[:x]))
 
+            # ---- dCDH (plain, and controls + weights + cluster) ----
+            run!(() -> fit_dcdh(df; y=:y, id=:id, t=:t, g=:g, effects=3, placebo=2))
+            run!(() -> fit_dcdh(df; y=:y, id=:id, t=:t, g=:g, effects=3, placebo=2,
+                                controls=[:x], weights=:w, cluster=:hb))
+
             # ---- StatsAPI accessors + heavy custom show + post-estimation ----
             for m in models
                 try

@@ -1,3 +1,8 @@
+# Critical value for two-sided bounds at `level`: t-quantile with the model's
+# residual degrees of freedom (DCDHModel overrides this with the normal).
+_critical_value(m::StatsAPI.StatisticalModel, level::Real) =
+    quantile(TDist(StatsAPI.dof_residual(m)), 1 - (1 - level) / 2)
+
 """
     cumulative_effects(m::StatsAPI.StatisticalModel;
                        pattern::Regex = r"τ::(-?\\d+)",
@@ -16,13 +21,13 @@ cumulative path passes through 0 at the reference.
 
 Standard errors come from `A·Σ·Aᵀ` for each linear combination (full coefficient
 covariance, including cross-covariances), and the confidence bounds use a
-t-quantile with the model's residual degrees of freedom (matching the estimators'
-own `confint`).
+t-quantile with the model's residual degrees of freedom (normal for `DCDHModel`),
+matching the estimators' own `confint`.
 
-Works with all DiD model types: `BJSModel`, `GardnerModel`, `SunabModel`, `TWFEModel`.
+Works with all DiD model types: `BJSModel`, `GardnerModel`, `SunabModel`, `TWFEModel`, `DCDHModel`.
 
 # Arguments
-- `m::StatisticalModel`: Event study model with τ coefficients (BJS, Gardner, Sun-Abraham, TWFE)
+- `m::StatisticalModel`: Event study model with τ coefficients (BJS, Gardner, Sun-Abraham, TWFE, dCDH)
 - `pattern::Regex`: Pattern to extract τ values (default matches "τ::-2", "τ::3", etc.)
 - `ref_period::Union{Nothing,Int}`: Reference period that was excluded (default: auto-detect)
 - `level::Real`: Confidence level for the bounds (default `0.95`)
@@ -138,10 +143,9 @@ function cumulative_effects(m::StatsAPI.StatisticalModel;
     cumulative_vcov = A * vcov_mat * A'
     std_errors = sqrt.(diag(cumulative_vcov))
 
-    # Confidence bounds at `level`, using a t-quantile with the model's residual
-    # degrees of freedom (consistent with the estimators' own `confint`).
-    α = 1 - level
-    crit = quantile(TDist(StatsAPI.dof_residual(m)), 1 - α / 2)
+    # Confidence bounds at `level`, using the same critical value as the model's
+    # own `confint` (t-quantile with residual dof; normal for DCDHModel).
+    crit = _critical_value(m, level)
     conf_low = cumulative .- crit .* std_errors
     conf_high = cumulative .+ crit .* std_errors
     

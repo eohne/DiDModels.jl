@@ -18,7 +18,7 @@ struct BJSModel <: RegressionModel
     first_stage_r2::Float64         # R² from Y(0) first stage regression
     n_treated::Int                  # number of treated observations
     n_donors::Int                   # number of donor observations
-    control_type::Symbol            # :notyet or :never
+    control_type::Symbol            # as passed; informational only (donors are always all untreated obs)
     cluster::Vector{Symbol}         # clustering variable(s); empty == robust SEs
 end
 

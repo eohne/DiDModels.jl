@@ -15,3 +15,5 @@ src/utils/aggregation.jl
 src/utils/preprocess old.jl
 src/estimators/bjs_R.jl
 src/estimators/bjs_R_old.jl
+# Local-only Stata reference fixtures for the dCDH tests (not distributed)
+test/dcdh_ref/

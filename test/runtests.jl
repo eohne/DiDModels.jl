@@ -2,6 +2,7 @@ using Test
 using StagDiDModels
 using DataFrames, CSV
 using Random
+using LinearAlgebra
 
 # ---------------------------------------------------------------------------
 # Test data
@@ -297,6 +298,153 @@ end
                 @test length(sprint(show, fast)) > 0
             end
         end
+    end
+
+    @testset "dCDH" begin
+        # API and properties on the bundled homicide panel (binary, absorbing
+        # treatment). The comparisons with Stata did_multiplegt_dyn run in
+        # dcdh_stata_tests.jl when the local fixtures (test/dcdh_ref/) exist.
+        hdf = copy(df)
+        hdf.d = [(!ismissing(gg) && gg > 0 && yy >= gg) ? 1 : 0 for (gg, yy) in zip(hdf.g, hdf.year)]
+        hdf.grp = hdf.unit .% 2
+        D(; kw...) = fit_dcdh(hdf; y=:dep_var, id=:unit, t=:year, g=:g, kw...)
+
+        @testset "API, layout and post-estimation" begin
+            m = D(effects=5, placebo=3)
+            exercise_api(m)
+            exercise_dynamic_post(m)
+            @test m isa DCDHModel
+            # chronological layout: placebos, effects, then Av_tot_eff
+            @test coefnames(m) == vcat(["τ::$k" for k in -4:-2], ["τ::$k" for k in 0:4], ["Av_tot_eff"])
+            # default clustering is at the group level, as in Stata
+            @test clustervars(m) == [:unit]
+            @test se_type(m) == :cluster
+            @test vcov(D(effects=5, placebo=3, cluster=:unit)) ≈ vcov(m)
+
+            # valid covariance matrix, zero covariance between Av_tot_eff and the rest
+            V = vcov(m)
+            @test issymmetric(V)
+            @test minimum(eigvals(Symmetric(V))) > 0
+            @test all(V[end, 1:end-1] .== 0)
+
+            # cumulative effects use the full covariance (sum of τ::0..τ::h)
+            cum = cumulative_effects(m)
+            idx = [findfirst(==("τ::$k"), coefnames(m)) for k in 0:4]
+            @test cum.cumulative[end] ≈ sum(coef(m)[idx])
+            @test cum.std_errors[end] ≈ sqrt(sum(V[idx, idx]))
+
+            # the package's joint pretrend test reproduces Stata's placebo test
+            pt = StagDiDModels.joint_pretrend_test(m; leads=[-2, -3, -4])
+            @test pt.p ≈ m.p_jointplacebo rtol=1e-8
+
+            # the treatment given directly (d=) or through the first treatment period (g=)
+            md = fit_dcdh(hdf; y=:dep_var, id=:unit, t=:year, d=:d, effects=5, placebo=3)
+            @test coef(md) ≈ coef(m) rtol=1e-12
+            @test vcov(md) ≈ vcov(m) rtol=1e-12
+        end
+
+        @testset "options" begin
+            # controls, weights, cluster
+            mc = D(effects=3, placebo=2, controls=[:x1], weights=:w, cluster=:grp)
+            exercise_api(mc)
+            @test clustervars(mc) == [:grp]
+
+            # binary absorbing treatment: normalized effect ℓ = effect ℓ / ℓ,
+            # and its weights on the ℓ treatment lags are 1/ℓ each
+            m0 = D(effects=4)
+            mn = D(effects=4, normalized=true, normalized_weights=true)
+            @test coef(mn)[1:4] ≈ coef(m0)[1:4] ./ (1:4)
+            @test mn.normalized
+            @test collect(mn.normalized_weights[end, 2:end]) ≈ ones(4)
+
+            # same_switchers: the same switchers behind every effect
+            ms = D(effects=4, same_switchers=true)
+            @test length(unique(ms.n_switchers[1:4])) == 1
+            # less_conservative_se: with a single treatment path, same SEs
+            @test stderror(D(effects=4, less_conservative_se=true)) ≈ stderror(m0)
+
+            # trends_lin: no average total effect
+            mt = D(effects=3, placebo=1, trends_lin=true)
+            @test !("Av_tot_eff" in coefnames(mt))
+            exercise_api(mt)
+
+            # trends_nonparam, only_never_switchers, switchers = :in
+            exercise_api(D(effects=3, trends_nonparam=[:grp]))
+            exercise_api(D(effects=3, only_never_switchers=true))
+            @test coef(D(effects=3, switchers=:in)) ≈ coef(D(effects=3))
+
+            # effects_equal
+            me = D(effects=4, effects_equal=:all)
+            @test 0 <= me.p_equality_effects <= 1
+            @test 0 <= D(effects=4, effects_equal=(2, 4)).p_equality_effects <= 1
+
+            # tables: design, date_first_switch, save_sample, predict_het
+            mtab = D(effects=3, placebo=1, design=1.0, date_first_switch=true, save_sample=true,
+                     predict_het=[:grp])
+            @test sum(mtab.design.share) ≈ 100
+            @test sum(mtab.switch_dates.n_groups) == sum(mtab.design.n_groups)
+            @test all(in((-1, 0, 1)), mtab.sample.did_sample)
+            @test nrow(mtab.predict_het) == 3 + 1
+            @test names(mtab.predict_het) == ["estimate", "variable", "coef", "se", "t", "lb", "ub", "n", "p_joint"]
+
+            # duplicating every row: Stata collapses the duplicates, nothing changes
+            mdup = fit_dcdh(vcat(hdf, hdf); y=:dep_var, id=:unit, t=:year, g=:g, effects=5, placebo=3)
+            @test coef(mdup) ≈ coef(D(effects=5, placebo=3)) rtol=1e-10
+            @test stderror(mdup) ≈ stderror(D(effects=5, placebo=3)) rtol=1e-10
+        end
+
+        @testset "by, by_path, bootstrap" begin
+            res = D(effects=3, by=:grp)
+            @test length(res) == 2
+            @test all(p -> p.second isa DCDHModel, res)
+            # by equals estimating on each subsample
+            sub = fit_dcdh(hdf[hdf.grp .== 1, :]; y=:dep_var, id=:unit, t=:year, g=:g, effects=3)
+            @test coef(res[2].second) ≈ coef(sub)
+
+            # binary absorbing: a single treatment path (0, 1, 1, ...), estimated with same_switchers
+            bp = D(effects=3, placebo=1, by_path=:all)
+            @test length(bp) == 1
+            @test bp[1].path == [0.0, 1.0, 1.0, 1.0]
+            @test coef(bp[1].model) ≈ coef(D(effects=3, placebo=1, same_switchers=true))
+
+            mb1 = D(effects=3, bootstrap=20, seed=7)
+            mb2 = D(effects=3, bootstrap=20, seed=7)
+            @test mb1.bootstrap_reps == 20
+            @test coef(mb1) ≈ coef(D(effects=3))
+            @test stderror(mb1) == stderror(mb2)
+            @test all(stderror(mb1) .> 0)
+        end
+
+        @testset "argument checks" begin
+            @test_throws ErrorException fit_dcdh(hdf; y=:dep_var, id=:unit, t=:year)
+            @test_throws ErrorException fit_dcdh(hdf; y=:dep_var, id=:unit, t=:year, d=:d, g=:g)
+            @test_throws ErrorException D(switchers=:sideways)
+            @test_throws ErrorException D(same_switchers_pl=true)
+            @test_throws ErrorException D(normalized_weights=true)
+            @test_throws ErrorException D(by=:grp, by_path=1)
+            @test_throws ErrorException D(bootstrap=1)
+            # cluster must be coarser than the group
+            bad = copy(hdf)
+            bad.badcl = collect(1:nrow(bad))
+            @test_throws ErrorException fit_dcdh(bad; y=:dep_var, id=:unit, t=:year, g=:g, cluster=:badcl)
+        end
+
+        if isdir(joinpath(@__DIR__, "dcdh_ref"))
+            include("dcdh_stata_tests.jl")
+        else
+            @info "dCDH: local Stata fixtures (test/dcdh_ref/) not found; Stata comparisons skipped."
+        end
+    end
+
+    @testset "Gardner dynamic respects verbose=false" begin
+        gdf = copy(df)
+        u = first(gdf.unit)
+        gdf[gdf.unit .== u, :g] .= minimum(gdf.year)   # always treated -> autosample drop
+        lg = Test.TestLogger(min_level=Base.CoreLogging.Warn)
+        Base.CoreLogging.with_logger(lg) do
+            fit_gardner_dynamic(gdf; y=:dep_var, id=:unit, t=:year, g=:g, cluster=:unit, verbose=false)
+        end
+        @test isempty(lg.logs)
     end
 
 end

@@ -6,9 +6,9 @@ using Makie
 using StatsAPI
 using Base.Threads
 # Import types we need to dispatch on
-import StagDiDModels: BJSModel, GardnerModel, SunabModel, TWFEModel, 
+import StagDiDModels: BJSModel, GardnerModel, SunabModel, TWFEModel, DCDHModel,
                       cumulative_effects, fit_bjs_dynamic, fit_gardner_dynamic, 
-                      fit_sunab, fit_twfe_dynamic, plot_event_study, plot_cumulative, plot_comparison
+                      fit_sunab, fit_twfe_dynamic, fit_dcdh, plot_event_study, plot_cumulative, plot_comparison
 
 
 #=============================================================================
@@ -19,14 +19,16 @@ const ESTIMATOR_COLORS = Dict(
     :bjs => :steelblue,
     :gardner => :coral,
     :sunab => :seagreen,
-    :twfe => :purple
+    :twfe => :purple,
+    :dcdh => :goldenrod
 )
 
 const ESTIMATOR_LABELS = Dict(
     :bjs => "BJS (Imputation)",
     :gardner => "Gardner (2-Stage)",
     :sunab => "Sun-Abraham",
-    :twfe => "TWFE"
+    :twfe => "TWFE",
+    :dcdh => "dCDH (did_multiplegt_dyn)"
 )
 
 #=============================================================================
@@ -72,7 +74,7 @@ end
 Plot event study coefficients with confidence intervals.
 
 # Arguments
-- `m::StatisticalModel`: A fitted DiD model (BJSModel, GardnerModel, SunabModel, or TWFEModel)
+- `m::StatisticalModel`: A fitted DiD model (BJSModel, GardnerModel, SunabModel, TWFEModel, or DCDHModel)
 
 # Keyword Arguments
 - `level::Float64 = 0.95`: Confidence level for intervals
@@ -254,6 +256,7 @@ Estimate multiple DiD models and plot their event study coefficients together.
 
 # Optional Keyword Arguments
 - `models::Vector{Symbol} = [:bjs, :gardner, :sunab, :twfe]`: Which estimators to include
+  (`:dcdh` adds `fit_dcdh`, with every effect and placebo the data support)
 - `controls::Vector{Symbol} = Symbol[]`: Control variables
 - `cluster::Union{Nothing,Symbol} = nothing`: Clustering variable
 - `weights::Union{Nothing,Symbol} = nothing`: Observation weights
@@ -338,6 +341,16 @@ function StagDiDModels.plot_comparison(df;
                     weights=weights,
                     cluster=cluster,
                     ref_p=ref_p)
+            elseif m == :dcdh
+                # All event times the panel supports (fit_dcdh caps the request).
+                L = length(unique(df[!, t])) - 1
+                fitted_models[:dcdh] = fit_dcdh(df;
+                    y=y, id=id, t=t, g=g,
+                    controls=controls,
+                    weights=weights,
+                    cluster=cluster,
+                    effects=L,
+                    placebo=L)
             else
                 @warn "Unknown model type: $m"
             end

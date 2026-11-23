@@ -17,6 +17,7 @@ StagDiDModels.jl implements some of the recent advances in difference-in-differe
 | Gardner Two-Stage | `fit_gardner_static()`, `fit_gardner_dynamic()` | Gardner (2021) |
 | Sun-Abraham | `fit_sunab()` | Sun & Abraham (2021) |
 | TWFE | `fit_twfe_static()`, `fit_twfe_dynamic()` | Standard approach |
+| de Chaisemartin–D'Haultfœuille | `fit_dcdh()` | de Chaisemartin & D'Haultfœuille (2024) |
 
 ## Installation
 
@@ -428,6 +429,84 @@ Dep. Var:      :dep_var  Cluster:          :unit
 ================================================
 ```
 
+### de Chaisemartin–D'Haultfœuille (`did_multiplegt_dyn`)
+
+`fit_dcdh` ports the Stata command `did_multiplegt_dyn` (SSC version of 29 June
+2026), including its analytic influence-function variance and the full
+covariance matrix of effects and placebos (Stata `e(V)`). `Effect_ℓ` compares the
+outcome change from F_g−1 to F_g−1+ℓ of groups whose treatment first changes at
+F_g with that of not-yet-switched groups with the same baseline treatment.
+
+The treatment can be passed in two ways. `g=:g` builds the binary, absorbing
+treatment from the first treatment period, as for the other estimators. `d=:d`
+passes the treatment itself, which may be non-binary or switch on and off.
+
+```julia
+julia> fit_dcdh(df; y=:dep_var, id=:unit, t=:year, g=:g, effects=5, placebo=3)
+
+# Stata: did_multiplegt_dyn y id t d, effects(7) placebo(5) controls(x1 x2) cluster(state)
+julia> fit_dcdh(df; y=:y, id=:id, t=:t, d=:d, effects=7, placebo=5,
+                controls=[:x1, :x2], cluster=:state)
+```
+
+Coefficients follow the package's event-time naming, so `cumulative_effects`,
+`joint_pretrend_test` and the plotting functions work unchanged:
+
+| Stata | `fit_dcdh` | event time |
+|-------|-----------|------------|
+| `Placebo_ℓ` | `τ::-(ℓ+1)` | −ℓ−1 |
+| `Effect_ℓ` | `τ::(ℓ-1)` | ℓ−1 |
+| `Av_tot_eff` | `Av_tot_eff` | — |
+
+The reference period F_g−1 is event time −1. Stata's joint tests are stored in
+`m.p_jointeffects` and `m.p_jointplacebo`. As in Stata, inference is
+normal-based, and the covariance between `Av_tot_eff` and the event-study
+coefficients is zero in `vcov(m)`, because the Stata command does not compute it.
+
+Every option of the Stata command is available, under the same name. Without
+`cluster`, standard errors are clustered at the group level, as in Stata.
+
+| Stata option | `fit_dcdh` keyword | Result |
+|--------------|--------------------|--------|
+| `effects()`, `placebo()` | `effects`, `placebo` | coefficients |
+| `controls()`, `weight()`, `cluster()` | `controls`, `weights`, `cluster` | |
+| `switchers(in\|out)`, `only_never_switchers` | `switchers=:in`/`:out`, `only_never_switchers` | |
+| `same_switchers`, `same_switchers_pl` | `same_switchers`, `same_switchers_pl` | |
+| `normalized`, `normalized_weights` | `normalized`, `normalized_weights` | `m.normalized_weights` |
+| `trends_nonparam()`, `trends_lin` | `trends_nonparam`, `trends_lin` | |
+| `continuous(#)` | `continuous` | |
+| `less_conservative_se`, `more_granular_demeaning` | `less_conservative_se`, `more_granular_demeaning` | |
+| `dont_drop_larger_lower`, `drop_if_d_miss_before_first_switch` | same names | |
+| `effects_equal()` | `effects_equal=:all` or `(lb, ub)` | `m.p_equality_effects` |
+| `predict_het(varlist, numlist)`, `predict_het_hc2bm` | `predict_het`, `predict_het_effects`, `predict_het_hc2bm` | `m.predict_het` |
+| `design(p, …)` | `design=p` | `m.design` |
+| `date_first_switch([by_baseline_treat], …)` | `date_first_switch=true` or `:by_baseline_treat` | `m.switch_dates` |
+| `save_sample` | `save_sample` | `m.sample` |
+| `by()` | `by` | vector of `level => model` |
+| `by_path(#\|all)` | `by_path=#` or `:all` | vector of `(path, n_groups, model)` |
+| `bootstrap(reps, seed)` | `bootstrap=reps`, `seed` | bootstrap SEs and `vcov` |
+
+The tables are returned as DataFrames rather than printed or written to Excel.
+Rows that Stata would collapse (several observations per group and period)
+are collapsed the same way.
+
+Coefficients, standard errors, the full covariance matrix, the joint tests and
+the option tables reproduce Stata run in double precision. The
+comparison covered every option, on the Favara and Imbs (2015) and Wolfers
+(2006) datasets shipped with the R package and on synthetic panels. Three
+exceptions:
+
+- **Bootstrap:** the random draws differ from Stata's, so the bootstrap
+  standard errors agree only up to simulation noise.
+- **`predict_het` with leverage-one observations:** when a switcher is alone
+  in its cohort cell, Stata's `regress, vce(hc2)` sometimes reports a zero
+  covariance, depending on floating-point rounding. `fit_dcdh` always reports
+  the HC2 variance, with those observations contributing zero. This matches
+  Stata whenever Stata's covariance is not zero.
+- **`reset()` and `avg_time_periods`:** these options exist in the
+  development version of the command on GitHub, but not in the SSC release
+  ported here, so they are not available.
+
 ## Model Output
 
 All models support standard StatsAPI functions:
@@ -495,6 +574,8 @@ result = plot_comparison(df;
 ```
 ![Comparison](docs/assets/images/comp_plot.svg)
 
+Add `:dcdh` to `models` to include `fit_dcdh`, which then reports every effect and placebo the panel supports. All post-estimation functions (`cumulative_effects`, `pre_trends_summary`, the plots) accept a `DCDHModel` and return the same structure as for the other estimators.
+
 ## Common Parameters
 
 All estimator functions accept:
@@ -507,6 +588,11 @@ All estimator functions accept:
 - `controls::Vector{Symbol}`: Additional controls (default: `Symbol[]`)
 - `cluster::Symbol`: Clustering variable (default: clusters by `id`)
 - `weights::Union{Nothing,Symbol}`: Observation weights (default: `nothing`)
+
+`fit_bjs` imputes Y(0) from every untreated observation (never-treated and
+not-yet-treated alike), as Stata `did_imputation` does. Its `control_type`
+keyword is accepted for signature parity with the other estimators but has no
+effect.
 
 `fit_bjs` additionally accepts:
 
@@ -522,10 +608,17 @@ All estimator functions accept:
 | `fit_gardner_dynamic`, `fit_gardner_static` | `did2s::did2s` | — |
 | `fit_sunab` | `fixest::feols(y ~ sunab(g, t) \| id + t)` | — |
 | `fit_twfe_dynamic`, `fit_twfe_static` | `fixest::feols(y ~ i(event_time) \| id + t)` | — |
+| `fit_dcdh` | `DIDmultiplegtDYN::did_multiplegt_dyn` ‡ | `did_multiplegt_dyn` |
 
 † The R `didimputation` package reports conservative standard errors (it omits the
 influence-function variance) and lacks the `hetby` / `project` options;
 `StagDiDModels` follows the Stata `did_imputation` implementation. See [Performance](#performance).
+
+‡ `fit_dcdh` follows the Stata command. In the R package DIDmultiplegtDYN 2.4.0,
+the point estimates and standard errors match Stata, but the off-diagonal
+entries of the exported covariance matrix (`coef$vcov`) do not, so linear
+combinations built from it in R (such as cumulative effects) have wrong
+standard errors.
 
 
 ## Performance
@@ -576,4 +669,6 @@ Benchmark harnesses are in [`bench/`](bench/).
 
 - Borusyak, K., Jaravel, X., & Spiess, J. (2023). Revisiting event study designs: Robust and efficient estimation.
 - Gardner, J. (2022). Two-stage differences in differences.
+- de Chaisemartin, C., & D'Haultfœuille, X. (2024). Difference-in-differences estimators of intertemporal treatment effects. *Review of Economics and Statistics*.
+- de Chaisemartin, C., et al. Estimators and variance estimators computed by the did_multiplegt_dyn command (companion note).
 - Sun, L., & Abraham, S. (2021). Estimating dynamic treatment effects in event studies with heterogeneous treatment effects. *Journal of Econometrics*, 225(2), 175-199.

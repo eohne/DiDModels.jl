@@ -4,6 +4,58 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.7]
+
+### Added
+- `fit_dcdh`, the de Chaisemartin and D'Haultfœuille (2024) event-study estimator.
+  It ports the Stata command `did_multiplegt_dyn` (SSC, Distribution-Date 20260629)
+  and follows the companion note on its variance estimators. It returns a new
+  `DCDHModel` with event-study effects (`τ::0`, `τ::1`, …), placebos (`τ::-2`, …)
+  and the average total effect (`Av_tot_eff`), together with the full covariance
+  matrix of effects and placebos (Stata `e(V)`) and Stata's joint tests
+  (`p_jointeffects`, `p_jointplacebo`).
+  - Every option of the Stata command is available under the same name:
+    `controls`, `weights`, `cluster`, `switchers`, `only_never_switchers`,
+    `same_switchers`, `same_switchers_pl`, `normalized`, `normalized_weights`,
+    `trends_nonparam`, `trends_lin`, `continuous`, `less_conservative_se` /
+    `more_granular_demeaning`, `dont_drop_larger_lower`,
+    `drop_if_d_miss_before_first_switch`, `effects_equal`, `predict_het` /
+    `predict_het_hc2bm`, `design`, `date_first_switch`, `save_sample`, `by`,
+    `by_path` and `bootstrap`. Data with several rows per group and period is
+    collapsed as in Stata.
+  - The treatment can be non-binary and non-absorbing (`d=`), or built from the
+    first treatment period (`g=`) as for the other estimators.
+  - The coefficient names follow the package's event-time convention, so
+    `cumulative_effects`, `joint_pretrend_test` and the plotting functions work
+    unchanged.
+  - Coefficients, standard errors, the full covariance matrix, the joint tests
+    and the option tables reproduce Stata run in double precision. The
+    comparison covered every option, on the Favara and Imbs (2015) and Wolfers
+    (2006) datasets and on synthetic panels. The bootstrap uses different random
+    draws, so its standard errors agree only up to simulation noise.
+  - `plot_comparison` accepts `:dcdh` in `models`; its default list is unchanged.
+  - Unlike the R package DIDmultiplegtDYN 2.4.0, the exported covariance matrix
+    is a valid (positive semi-definite) matrix that matches Stata.
+  - `reset()` and `avg_time_periods` exist only in the development version on
+    GitHub, not in the SSC release ported here, and are not available.
+
+### Documentation
+- `fit_bjs`, `fit_bjs_static` and `fit_bjs_dynamic` now state that
+  `control_type` has no effect. As in Stata `did_imputation`, Y(0) is always
+  imputed from all untreated observations (never-treated and not-yet-treated).
+
+### Changed
+- `cumulative_effects` now takes its critical value from the model, so the
+  bounds match the model's own `confint` (normal for `DCDHModel`, a t-quantile
+  as before for the other models).
+
+### Fixed
+- `fit_gardner_dynamic` printed the autosample warning even with `verbose=false`.
+  It now follows `verbose`, as `fit_gardner_static` already did.
+
+### Notes
+- Non-breaking: existing calls to the other estimators produce identical results.
+
 ## [0.1.6]
 
 ### Added

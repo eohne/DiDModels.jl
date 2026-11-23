@@ -25,14 +25,15 @@ include("struct/TWFE.jl")
 include("struct/BJSModel.jl")
 include("struct/GardnerModel.jl")
 include("struct/Sunab.jl")
-export TWFEModel, BJSModel, SunabModel, GardnerModel
+include("struct/DCDHModel.jl")
+export TWFEModel, BJSModel, SunabModel, GardnerModel, DCDHModel
 # reexport:
 export responsename, coef, vcov, coefnames, nobs, dof_residual, dof, stderror, pvalue, confint,r2, islinear, adjr2, coeftable,show
 
 # Cluster / SE-type accessors, uniform across all four model types. Mirrors how
 # FixedEffectModels exposes its fitted vcov so downstream packages (table
 # builders, etc.) can render "Std. errors" and "Cluster" rows generically.
-const _DiDModel = Union{TWFEModel, BJSModel, SunabModel, GardnerModel}
+const _DiDModel = Union{TWFEModel, BJSModel, SunabModel, GardnerModel, DCDHModel}
 
 """
     clustervars(m) -> Vector{Symbol}
@@ -83,6 +84,10 @@ include("estimators/bjs.jl")
 export fit_bjs, fit_bjs_dynamic, fit_bjs_static
 include("estimators/sunab.jl")
 export fit_sunab
+include("estimators/dcdh_prep.jl")
+include("estimators/dcdh_core.jl")
+include("estimators/dcdh.jl")
+export fit_dcdh
 # post
 include("post/cumulative.jl")
 include("post/diagnostics.jl")

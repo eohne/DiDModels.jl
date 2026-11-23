@@ -226,7 +226,12 @@ its analytic influence-function variance estimation.
     effective sample size `1/HHI` falls below `minn` are suppressed with a warning.
     `minn = 30` reproduces Stata's default behavior.
 - `avgeffectsby`: Grouping variables for averaging treatment effects. Default is `[g, t]` (cohort x time), matching Stata's default behavior.
-- `control_type::Symbol = :notyet`: Donor pool definition.
+- `control_type::Symbol = :notyet`: Has no effect; kept for signature parity with
+    the other estimators. As in Stata `did_imputation`, which has no such option,
+    Y(0) is always imputed from every untreated observation (`t < g`, or `g`
+    missing/0): never-treated and not-yet-treated units alike. Passing `:never`
+    does **not** restrict the donors to never-treated units. The value is only
+    stored on the returned model.
 - `tol::Float64 = 1e-6`: Convergence tolerance for influence weight iteration.
 - `maxiter::Int = 1000`: Maximum iterations for influence weight computation.
 - `autosample::Bool = true`: If true (default), drop treated observations where FE cannot
@@ -329,6 +334,9 @@ supported and reshape that single effect:
 
 `project` and `hetby` cannot be combined. See [`fit_bjs`](@ref) for the full
 description of these options, `minn`, and the returned coefficient layout.
+
+`control_type` has no effect: donors are always all untreated observations
+(never- and not-yet-treated), as in Stata `did_imputation`. See [`fit_bjs`](@ref).
 """
 function fit_bjs_static(df::DataFrame;
     y::Symbol,
@@ -379,6 +387,9 @@ applied **per horizon**:
 In both cases the **pre-trend coefficients are returned unchanged** (one per
 negative horizon) — heterogeneity only reshapes the post-period effects. The two
 options cannot be combined. See [`fit_bjs`](@ref) for full details.
+
+`control_type` has no effect: donors are always all untreated observations
+(never- and not-yet-treated), as in Stata `did_imputation`. See [`fit_bjs`](@ref).
 """
 function fit_bjs_dynamic(df::DataFrame;
     y::Symbol,
